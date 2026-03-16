@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Malter | Online WebView</title>
+    <link rel="manifest" href="manifest.json">
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root { --red: #ff1b2d; --bg: #050505; --ui: #111; }
+        body, html, #root { margin: 0; padding: 0; height: 100%; width: 100%; background: var(--bg); color: white; font-family: sans-serif; overflow: hidden; }
+        .app { display: flex; height: 100vh; }
+        .sidebar { width: 68px; background: #000; display: flex; flex-direction: column; align-items: center; padding-top: 15px; border-right: 1px solid #222; }
+        .m-logo { width: 44px; height: 44px; background: var(--red); border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; color: white; cursor: pointer; box-shadow: 0 0 15px rgba(255, 27, 45, 0.4); }
+        .main { flex: 1; display: flex; flex-direction: column; }
+        .tab-bar { background: #000; height: 40px; display: flex; align-items: flex-end; padding: 0 10px; gap: 5px; border-bottom: 1px solid #222; }
+        .tab { background: #151515; color: #555; padding: 8px 15px; border-radius: 6px 6px 0 0; font-size: 11px; min-width: 140px; cursor: pointer; border: 1px solid #222; border-bottom: none; display: flex; justify-content: space-between; }
+        .tab.active { background: var(--ui); color: white; }
+        .toolbar { height: 50px; background: var(--ui); display: flex; align-items: center; padding: 0 10px; gap: 10px; border-bottom: 1px solid #222; }
+        .omnibox { flex: 1; background: #000; border: 1px solid #333; border-radius: 20px; height: 34px; display: flex; align-items: center; padding: 0 15px; }
+        .omnibox input { background: transparent; border: none; color: white; width: 100%; outline: none; font-size: 13px; font-family: monospace; }
+        .viewport { flex: 1; background: #fff; position: relative; }
+        iframe { width: 100%; height: 100%; border: none; position: absolute; inset: 0; display: none; }
+        iframe.active { display: block; }
+        .loader { position: absolute; inset: 0; background: #000; z-index: 200; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--red); }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // Register Service Worker for PWA
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js');
+        }
+
+        const { useState } = React;
+
+        const MalterApp = () => {
+            const [tabs, setTabs] = useState([{ id: 1, title: 'Home', url: '', content: '', mode: 'home' }]);
+            const [activeTabId, setActiveTabId] = useState(1);
+            const [input, setInput] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const navigate = async () => {
+                if (!input) return;
+                setLoading(true);
+                let target = input.trim();
+
+                if (!target.startsWith('http')) {
+                    if (target.includes('.') && !target.includes(' ')) target = 'https://' + target;
+                    else target = `https://www.google.com/search?q=${encodeURIComponent(target)}&igu=1`;
+                }
+
+                try {
+                    // Optimized Cloud Proxy for PWA
+                    const res = await fetch(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(target)}`);
+                    const html = await res.text();
+                    const rendered = `<base href="${target}"><script>window.top = window.self;<\/script>${html}`;
+                    
+                    setTabs(tabs.map(t => t.id === activeTabId ? { ...t, title: target.split('/')[2], url: target, content: rendered, mode: 'proxy' } : t));
+                } catch (e) {
+                    setTabs(tabs.map(t => t.id === activeTabId ? { ...t, url: target, mode: 'direct' } : t));
+                }
+                setLoading(false);
+            };
+
+            return (
+                <div className="app">
+                    <div className="sidebar">
+                        <div className="m-logo" onClick={() => location.reload()}>M</div>
+                        <i className="fas fa-plus" style={{marginTop:'30px', color:'#333', cursor:'pointer'}} onClick={() => {
+                            const id = Date.now();
+                            setTabs([...tabs, { id, title: 'New Tab', url: '', content: '', mode: 'home' }]);
+                            setActiveTabId(id);
+                        }}></i>
+                    </div>
+                    <div className="main">
+                        <div className="tab-bar">
+                            {tabs.map(tab => (
+                                <div key={tab.id} className={`tab ${tab.id === activeTabId ? 'active' : ''}`} onClick={() => {setActiveTabId(tab.id); setInput(tab.url);}}>
+                                    <span>{tab.title}</span>
+                                    <i className="fas fa-times" onClick={() => setTabs(tabs.filter(t => t.id !== tab.id))}></i>
+                                </div>
+                            ))}
+                        </div>
+                        <div className="toolbar">
+                            <div className="omnibox">
+                                <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && navigate()} placeholder="Search or Enter URL..." />
+                            </div>
+                            <button onClick={navigate} style={{background:'var(--red)', border:'none', color:'white', padding:'8px 20px', borderRadius:'20px', fontWeight:'bold'}}>GO</button>
+                        </div>
+                        <div className="viewport">
+                            {loading && <div className="loader"><h1>M</h1><p>BYPASSING FILTERS...</p></div>}
+                            {tabs.map(tab => (
+                                <iframe key={tab.id} className={tab.id === activeTabId ? 'active' : ''} src={tab.mode === 'direct' ? tab.url : undefined} srcDoc={tab.mode === 'home' ? `<h1>Malter</h1>` : tab.content}></iframe>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<MalterApp />);
+    </script>
+</body>
+</html>
